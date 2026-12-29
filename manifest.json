@@ -1,0 +1,32 @@
+{
+  "version": "0.1.3",
+  "notes": "新增 App 内一键更新：设置页点「检查更新」即可升级，不用重新下载安装包",
+  "requiresReinstall": false,
+  "files": [
+    {
+      "path": "renderer/app.js",
+      "sha256": "83a1d39e475767478ca2b7c37d0a47387cdaf229ac073925c48ee4907cc7ff23",
+      "size": 31218
+    },
+    {
+      "path": "renderer/data.js",
+      "sha256": "2b47204155bb8b6c6c5303717611302108ce4d9407155e9fe7a00ca9c7ec8c7f",
+      "size": 18572
+    },
+    {
+      "path": "renderer/index.html",
+      "sha256": "3f8a17a6a5115046afb69b6bf951e033378ee90dfaf004c08a32a70fb7df0560",
+      "size": 1803
+    },
+    {
+      "path": "renderer/logic.js",
+      "sha256": "6108c80fa91f0575932eed2f81102a084975c6034f45cb5444872ae834d6c8ea",
+      "size": 2308
+    },
+    {
+      "path": "renderer/styles.css",
+      "sha256": "47e74909dcc287268661a0c688d8cfe62544789f30ae72eacfcdfc8fe0148c87",
+      "size": 6772
+    }
+  ]
+}
