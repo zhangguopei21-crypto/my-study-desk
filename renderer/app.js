@@ -33,6 +33,7 @@ function goto(page) {
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('hidden', p.id !== 'page-' + page));
   window.speechSynthesis && speechSynthesis.cancel();
+  if (speakingCleanup && page !== 'speaking') { speakingCleanup(); speakingCleanup = null; }
   renderers[page] && renderers[page]();
 }
 
@@ -258,6 +259,358 @@ answer 是正确选项的下标（0-3），正确答案位置要随机，不要�
   }
 }
 
+// ---------- 口语练习 ----------
+let speakingCleanup = null; // 切页时停掉录音/识别，避免后台占麦克风
+
+const SPEAKING_LANGS = {
+  english: { name: '🇬🇧 英语 · 雅思口语', recLang: 'en-US', gradeName: '雅思口语' },
+  japanese: { name: '🇯🇵 日语口语', recLang: 'ja-JP', gradeName: '日语口语' },
+  german: { name: '🇩🇪 德语口语 · 移民场景', recLang: 'de-DE', gradeName: '德语口语' },
+};
+
+function speakingGradeHtml(result) {
+  if (!result || typeof result !== 'object') {
+    return `<div class="explanation" style="white-space:pre-wrap">${esc(String(result || ''))}</div>`;
+  }
+  const dims = Array.isArray(result.dimensions) ? result.dimensions : [];
+  const corrs = Array.isArray(result.corrections) ? result.corrections : [];
+  const exprs = Array.isArray(result.expressions) ? result.expressions : [];
+  return `
+    <div class="grade-head">
+      <div><div class="stat-num">${esc(result.score || '—')}</div><div class="stat-label">分数段 / 等级</div></div>
+      <p style="flex:1;line-height:1.7">${esc(result.summary || '')}</p>
+    </div>
+    ${dims.length ? `<h2>分项点评</h2>${dims.map((d) => `<div class="explanation" style="margin-top:8px"><b>${esc(d.name || '')}</b><br>${esc(d.comment || '')}</div>`).join('')}` : ''}
+    ${corrs.length ? `<h2>逐句修改</h2>${corrs.map((c) => `<div class="explanation" style="margin-top:8px">
+      <span class="corr-original">${esc(c.original || '')}</span><br>
+      → <b>${esc(c.better || '')}</b><br><span class="small">${esc(c.why || '')}</span></div>`).join('')}` : ''}
+    ${exprs.length ? `<h2>地道表达替换</h2><div class="card" style="margin-bottom:0">${exprs.map((e) => `<p style="margin:6px 0"><b>${esc(e.text || '')}</b> <span class="small">${esc(e.zh || '')}</span></p>`).join('')}</div>` : ''}
+    ${result.nextTip ? `<div class="info-box">🎯 下次最该改的一件事：${esc(result.nextTip)}</div>` : ''}`;
+}
+
+function renderSpeaking(el) {
+  let lang = 'english';
+  let topic = SEED.speaking[lang][0];
+  let recording = false;
+  let startedAt = 0;
+  let durationSec = 0;
+  let timerId = null;
+  let stream = null;
+  let recorder = null;
+  let chunks = [];
+  let audioUrl = null;
+  let recognition = null;
+  let recognitionFailed = false;
+  let baseTranscript = '';
+  let finalTranscript = '';
+
+  function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
+  function stopRecognition() {
+    if (recognition) { try { recognition.onend = null; recognition.stop(); } catch { /* 已停 */ } recognition = null; }
+  }
+  function stopStream() {
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  }
+  speakingCleanup = () => {
+    stopTimer(); stopRecognition();
+    if (recorder && recorder.state !== 'inactive') { try { recorder.stop(); } catch { /* 忽略 */ } }
+    stopStream();
+    if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = null; }
+    recording = false;
+  };
+
+  function statusBox(html) { const s = $('#sp-status', el); if (s) s.innerHTML = html; }
+  function recStatusBox(html) { const s = $('#sp-rec-status', el); if (s) s.innerHTML = html; }
+
+  function recognitionSupport() {
+    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  }
+
+  function startRecognition() {
+    const Ctor = recognitionSupport();
+    const ta = $('#sp-transcript', el);
+    if (!Ctor) {
+      recognitionFailed = true;
+      recStatusBox('<div class="info-box">⚠️ 当前环境没有语音识别接口，无法自动转写。录音和回放不受影响：请听回放后手动把你说的话打进下面转写框（也可以用 macOS 系统听写：连按两下 Fn 键口述），再点 AI 批改。</div>');
+      return;
+    }
+    baseTranscript = ta.value ? ta.value.replace(/\s+$/, '') + ' ' : '';
+    finalTranscript = '';
+    recognition = new Ctor();
+    recognition.lang = SPEAKING_LANGS[lang].recLang;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.onresult = (event) => {
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const r = event.results[i];
+        if (r.isFinal) finalTranscript += r[0].transcript;
+        else interim += r[0].transcript;
+      }
+      ta.value = baseTranscript + finalTranscript + interim;
+    };
+    recognition.onerror = (event) => {
+      const code = event.error || 'unknown';
+      if (code === 'no-speech' || code === 'aborted') return; // 没说话/主动停止，不算失败
+      recognitionFailed = true;
+      stopRecognition();
+      const reasons = {
+        network: '识别服务连不上（Electron 内置浏览器通常不支持在线语音识别，这是已知限制）',
+        'service-not-allowed': '系统不允许这个 App 使用语音识别服务',
+        'not-allowed': '麦克风或语音识别权限被拒绝',
+        'audio-capture': '抓不到麦克风音频',
+        'language-not-supported': '不支持所选语言的识别',
+      };
+      recStatusBox(`<div class="error-box">⚠️ 语音识别失败（${esc(code)}）：${esc(reasons[code] || '未知原因')}。录音还在继续，你可以听回放后手动把说的话打进转写框（或连按两下 Fn 用系统听写），照样能 AI 批改。</div>`);
+    };
+    recognition.onend = () => {
+      // 还在录音且没失败时自动重启识别（浏览器会因停顿自动结束）
+      if (recording && !recognitionFailed && recognition) {
+        try { recognition.start(); } catch { /* 重启失败就靠手动输入 */ }
+      }
+    };
+    try {
+      recognition.start();
+      recStatusBox('<div class="info-box">🎧 语音识别已开启，转写会实时出现在下面文本框，可随时修改。</div>');
+    } catch (e) {
+      recognitionFailed = true;
+      recStatusBox(`<div class="error-box">⚠️ 语音识别启动失败：${esc(e.message)}。请手动输入转写文本，录音回放不受影响。</div>`);
+    }
+  }
+
+  async function startRecording() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      statusBox('<div class="error-box">⚠️ 当前环境不支持录音（没有 mediaDevices 接口）。你仍可直接在转写框打字练习，再点 AI 批改。</div>');
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      statusBox('<div class="error-box">⚠️ 当前环境不支持 MediaRecorder 录音。你仍可直接在转写框打字练习，再点 AI 批改。</div>');
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      const hints = {
+        NotAllowedError: '麦克风权限被拒绝。请到 macOS「系统设置 → 隐私与安全性 → 麦克风」里允许「我的学习台」，然后重启 App 再试。',
+        NotFoundError: '没找到麦克风设备，检查一下耳机/麦克风连接。',
+        NotReadableError: '麦克风被其他软件占用，关掉占用它的软件再试。',
+      };
+      statusBox(`<div class="error-box">⚠️ 录音启动失败（${esc(e.name || 'Error')}）：${esc(hints[e.name] || e.message)}</div>`);
+      return;
+    }
+    chunks = [];
+    recognitionFailed = false;
+    if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = null; }
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = () => {
+      stopStream();
+      if (chunks.length) {
+        audioUrl = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
+        const player = $('#sp-player', el);
+        if (player) { player.src = audioUrl; player.classList.remove('hidden'); }
+      }
+    };
+    recorder.start();
+    recording = true;
+    startedAt = Date.now();
+    durationSec = 0;
+    drawControls();
+    statusBox('<div class="info-box"><span class="rec-dot"></span> 正在录音…说完点「停止」。最长录 5 分钟会自动停。</div>');
+    const timerEl = $('#sp-timer', el);
+    timerId = setInterval(() => {
+      durationSec = (Date.now() - startedAt) / 1000;
+      if (timerEl) timerEl.textContent = Logic.formatDuration(durationSec);
+      if (durationSec >= 300) stopRecording('已录满 5 分钟，自动停止。');
+    }, 250);
+    startRecognition();
+  }
+
+  function stopRecording(note) {
+    if (!recording) return;
+    recording = false;
+    durationSec = (Date.now() - startedAt) / 1000;
+    stopTimer();
+    stopRecognition();
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    else stopStream();
+    drawControls();
+    statusBox(`<div class="ok-box">✅ 录音完成，时长 ${Logic.formatDuration(durationSec)}。${esc(note || '')}先听回放、检查转写文本对不对，再点「AI 批改」。</div>`);
+  }
+
+  function drawControls() {
+    const btn = $('#sp-record', el);
+    if (btn) {
+      btn.textContent = recording ? '■ 停止录音' : '● 开始录音';
+      btn.className = 'btn ' + (recording ? 'bad' : 'primary');
+    }
+    const timerEl = $('#sp-timer', el);
+    if (timerEl && !recording) timerEl.textContent = Logic.formatDuration(durationSec);
+  }
+
+  async function requireKey(box) {
+    let s = null;
+    try { s = await window.api.getSettings(); } catch { /* 下面统一提示 */ }
+    if (s && s.hasKey) return true;
+    box.innerHTML = `<div class="error-box">⚠️ 还没有填 API Key，AI 功能用不了。去「API 设置」填智谱免费 Key（注册步骤在设置页），填好回来就能批改。
+      <div class="btn-row"><button class="btn primary" data-goto="settings">去填 API Key</button></div></div>`;
+    return false;
+  }
+
+  async function aiGrade() {
+    const box = $('#sp-grade', el);
+    const transcript = $('#sp-transcript', el).value.trim();
+    if (!transcript) {
+      box.innerHTML = '<div class="error-box">⚠️ 转写文本是空的。先录音（识别成功会自动填入），或手动把你说的话打进转写框，再点批改。</div>';
+      return;
+    }
+    if (!(await requireKey(box))) return;
+    const btn = $('#sp-grade-btn', el);
+    btn.disabled = true;
+    box.innerHTML = '<div class="info-box">🤖 AI 批改中…（免费模型高峰期可能要等十几秒，限流会自动重试）</div>';
+    try {
+      const prompt = Logic.speakingGradePrompt(lang, `${topic.part}：${topic.prompt}`, transcript, durationSec);
+      const { content } = await window.api.aiChat([{ role: 'user', content: prompt }], 'speaking-grade-' + lang);
+      let result;
+      try { result = Logic.parseAIJson(content); }
+      catch { result = content.trim(); } // 解析不了就原样展示，不丢批改内容
+      const history = store.get('speaking-history', []);
+      history.unshift({
+        id: Date.now(), time: new Date().toISOString(), lang,
+        langName: SPEAKING_LANGS[lang].name, part: topic.part, title: topic.title,
+        prompt: topic.prompt, transcript, durationSec: Math.round(durationSec), result,
+      });
+      store.set('speaking-history', history.slice(0, 100));
+      box.innerHTML = '<div class="card" style="margin-bottom:0"><h2 style="margin-top:0">🤖 AI 批改结果</h2>' + speakingGradeHtml(result) + '</div>';
+      drawHistory();
+      refreshApiStatus();
+    } catch (e) {
+      showError(box, e);
+    }
+    btn.disabled = false;
+  }
+
+  async function aiNewTopic() {
+    const box = $('#sp-status', el);
+    if (!(await requireKey(box))) return;
+    box.innerHTML = '<div class="info-box">🤖 AI 正在出新题…</div>';
+    const specs = {
+      english: '一道雅思口语题（Part 1/2/3 随机一种，part 字段写明），prompt 用英文，zh 给中文翻译，tip 用中文给答题技巧。',
+      japanese: '一道日语口语会话题（日常会话或意见表达），prompt 用日语，zh 给中文翻译，tip 用中文给答题技巧。',
+      german: '一道德语移民生活场景口语题（租房/看医生/银行/政府办事/工作），prompt 用德语，zh 给中文翻译，tip 用中文给答题技巧并附关键词 IPA 音标。',
+    };
+    try {
+      const { content } = await window.api.aiChat([{
+        role: 'user',
+        content: `生成${specs[lang]}只输出 JSON，不要任何其他文字。格式：{"part":"题型","title":"英文或原文短标题","prompt":"题目","zh":"中文翻译","tip":"答题技巧（中文）"}`,
+      }], 'speaking-topic-' + lang);
+      const t = Logic.parseAIJson(content);
+      if (!t || !t.prompt) throw new Error('AI 返回的题目格式不对，请重试一次。');
+      topic = { id: 'ai-' + Date.now(), part: t.part || 'AI 新题', title: t.title || 'AI 新题', prompt: t.prompt, zh: t.zh || '', tip: t.tip || '' };
+      draw();
+      statusBox('<div class="ok-box">✅ AI 新题已生成，看题准备一下，点「开始录音」作答。</div>');
+      refreshApiStatus();
+    } catch (e) {
+      showError(box, e);
+    }
+  }
+
+  function drawHistory() {
+    const box = $('#sp-history', el);
+    if (!box) return;
+    const history = store.get('speaking-history', []);
+    box.innerHTML = history.length ? history.slice(0, 20).map((h) => `
+      <details class="history-item">
+        <summary>${esc(new Date(h.time).toLocaleString())} · ${esc(h.langName)} · ${esc(h.part)}「${esc(h.title)}」· ${Logic.formatDuration(h.durationSec)}${h.result && h.result.score ? ' · ' + esc(h.result.score) : ''}
+          <button class="link-btn danger" data-del-history="${h.id}">删除</button></summary>
+        <div class="explanation" style="margin-top:8px"><b>题目：</b>${esc(h.prompt)}<br><b>我的转写：</b>${esc(h.transcript)}</div>
+        ${speakingGradeHtml(h.result)}
+      </details>`).join('') : '<p class="small">还没有批改记录。完成一次口语练习并点 AI 批改，结果会存到这里。</p>';
+    box.querySelectorAll('[data-del-history]').forEach((b) => {
+      b.onclick = (e) => {
+        e.preventDefault();
+        if (!confirm('确定删除这条口语记录？')) return;
+        store.set('speaking-history', store.get('speaking-history', []).filter((h) => h.id !== Number(b.dataset.delHistory)));
+        drawHistory();
+      };
+    });
+  }
+
+  function draw() {
+    const topics = SEED.speaking[lang];
+    el.innerHTML = `
+      <h1>🎙️ 口语练习</h1>
+      <p class="sub">选题目 → 录音作答 → 检查转写 → AI 批改。批改用你已填的免费 API，自动完成。</p>
+      <div class="tabs">
+        ${Object.keys(SPEAKING_LANGS).map((k) => `<button data-sp-lang="${k}" class="${k === lang ? 'active' : ''}">${SPEAKING_LANGS[k].name}</button>`).join('')}
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0">选题目</h2>
+        <div class="btn-row" style="margin-top:0">
+          ${topics.map((t) => `<button class="btn ${t.id === topic.id ? 'primary' : ''}" data-sp-topic="${t.id}">${esc(t.part)} · ${esc(t.title)}</button>`).join('')}
+          <button class="btn" id="sp-ai-topic">🤖 AI 出新题</button>
+        </div>
+        <div class="speaking-topic">
+          <div class="small">${esc(topic.part)}</div>
+          <div class="quiz-q" style="margin:6px 0">${esc(topic.prompt)}</div>
+          ${topic.zh ? `<div class="small">${esc(topic.zh)}</div>` : ''}
+          ${topic.tip ? `<div class="info-box">💡 ${esc(topic.tip)}</div>` : ''}
+          <button class="btn" id="sp-listen-topic">🔊 朗读题目</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0">录音作答</h2>
+        <div id="sp-status"></div>
+        <div id="sp-rec-status"></div>
+        <div class="btn-row" style="align-items:center">
+          <button class="btn primary" id="sp-record">● 开始录音</button>
+          <span class="speaking-timer" id="sp-timer">0:00</span>
+        </div>
+        <audio id="sp-player" class="hidden" controls style="width:100%;margin-top:14px"></audio>
+        <label class="field" style="margin-top:16px"><span>转写文本（识别结果会出现在这里，可手动修改；识别不可用时直接打字或用系统听写）</span>
+          <textarea id="sp-transcript" rows="6" placeholder="录音后识别文字会出现在这里；也可以直接在这里打字练习…"></textarea></label>
+        <div class="btn-row">
+          <button class="btn primary" id="sp-grade-btn">🤖 AI 批改</button>
+          <button class="btn" id="sp-clear-transcript">清空转写</button>
+        </div>
+        <div id="sp-grade" style="margin-top:14px"></div>
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0">📚 批改历史</h2>
+        <div id="sp-history"></div>
+      </div>`;
+
+    el.querySelectorAll('[data-sp-lang]').forEach((b) => {
+      b.onclick = () => {
+        if (recording) stopRecording();
+        lang = b.dataset.spLang;
+        topic = SEED.speaking[lang][0];
+        durationSec = 0;
+        draw();
+      };
+    });
+    el.querySelectorAll('[data-sp-topic]').forEach((b) => {
+      b.onclick = () => {
+        if (recording) stopRecording();
+        topic = topics.find((t) => t.id === b.dataset.spTopic) || topics[0];
+        durationSec = 0;
+        draw();
+      };
+    });
+    $('#sp-ai-topic', el).onclick = aiNewTopic;
+    $('#sp-listen-topic', el).onclick = () =>
+      speakWord(topic.prompt, lang === 'english' ? 'en' : lang === 'japanese' ? 'ja' : 'de');
+    $('#sp-record', el).onclick = () => { recording ? stopRecording() : startRecording(); };
+    $('#sp-grade-btn', el).onclick = aiGrade;
+    $('#sp-clear-transcript', el).onclick = () => { $('#sp-transcript', el).value = ''; };
+    if (!recognitionSupport()) {
+      recStatusBox('<div class="info-box">ℹ️ 当前环境没有语音识别接口，录音后不会自动转写（Electron 内置浏览器通常不支持在线语音识别）。替代办法：听回放后手动打字，或在转写框里连按两下 Fn 用 macOS 系统听写。录音、回放和 AI 批改都不受影响。</div>');
+    }
+    drawHistory();
+  }
+  draw();
+}
+
 // ---------- 页面 ----------
 function langPage(el, cfg) {
   el.innerHTML = `
@@ -322,6 +675,7 @@ const renderers = {
           <button class="btn primary" data-goto="english">开始英语</button>
           <button class="btn" data-goto="japanese">日语</button>
           <button class="btn" data-goto="german">德语</button>
+          <button class="btn" data-goto="speaking">🎙️ 口语练习</button>
           <button class="btn" data-goto="diary">写日记</button>
           <button class="btn" data-goto="settings">API 设置</button>
         </div>
@@ -378,6 +732,10 @@ const renderers = {
         },
       },
     });
+  },
+
+  speaking() {
+    renderSpeaking($('#page-speaking'));
   },
 
   diary() {

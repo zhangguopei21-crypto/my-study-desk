@@ -179,4 +179,29 @@ window.SEED = {
       { letters: '-ung', ipa: '/ʊŋ/', tip: '名词后缀，阴性 die，重音不在这里', example: 'die Anmeldung /ˈanˌmɛldʊŋ/' },
     ],
   },
+
+  // 口语练习题库（内置，离线可选；AI 批改需填 Key）
+  speaking: {
+    english: [
+      { id: 'sp-en1', part: '雅思 Part 1', title: 'Hometown', prompt: 'Where are you from, and what do you like most about your hometown?', zh: '你来自哪里？你最喜欢家乡的什么？', tip: 'Part 1 回答 2–3 句即可：先直接回答，再补一个具体例子，不要背诵式长篇大论。' },
+      { id: 'sp-en2', part: '雅思 Part 1', title: 'Work and free time', prompt: 'What do you do for a living? What do you usually do in your free time?', zh: '你是做什么工作的？空闲时间通常做什么？', tip: '用现在时；加一句感受或频率，如 “I usually … because …”，比只报事实更地道。' },
+      { id: 'sp-en3', part: '雅思 Part 2', title: 'A memorable trip', prompt: 'Describe a trip you remember well. You should say where you went, who you went with, what you did there, and explain why this trip was memorable.', zh: '描述一次难忘的旅行：去哪、和谁、做了什么、为什么难忘。', tip: 'Part 2 先准备 1 分钟、说 1–2 分钟。用过去时讲故事，最后落到感受。' },
+      { id: 'sp-en4', part: '雅思 Part 2', title: 'A skill you want to learn', prompt: 'Describe a skill you would like to learn. You should say what the skill is, why you want to learn it, how you would learn it, and explain how it might help you in the future.', zh: '描述一项想学的技能：是什么、为什么想学、怎么学、对未来有什么帮助。', tip: '用 would like to / I am planning to 谈计划，再用条件句谈好处。' },
+      { id: 'sp-en5', part: '雅思 Part 3', title: 'Technology and work', prompt: 'How has technology changed the way people work? Do you think working from home will become more common in the future? Why?', zh: '科技如何改变了人们的工作方式？你认为居家办公将来会更普遍吗？为什么？', tip: 'Part 3 要展开论证：观点 + 理由 + 例子，并用 On the one hand / However 做对比。' },
+      { id: 'sp-en6', part: '雅思 Part 3', title: 'Living abroad', prompt: 'What are the advantages and disadvantages of living in a foreign country?', zh: '在外国生活有什么利弊？', tip: '利弊各说两点，用 whereas / in contrast 连接，结尾给出你的判断。' },
+    ],
+    japanese: [
+      { id: 'sp-ja1', part: '日常会话', title: '自己紹介', prompt: '自己紹介をしてください。出身、仕事、趣味について話してください。', zh: '请做自我介绍，谈谈出身、工作和爱好。', tip: '用丁寧語（です・ます）说 4–6 句；最后加「よろしくお願いします」。' },
+      { id: 'sp-ja2', part: '日常会话', title: '週末の過ごし方', prompt: '週末はたいてい何をしますか。先週の週末はどうでしたか。', zh: '周末通常做什么？上周末过得怎么样？', tip: '注意时态：习惯用现在时，上周末用过去时（〜ました）。' },
+      { id: 'sp-ja3', part: '意见表达', title: '外国で働くこと', prompt: '外国で働くことについてどう思いますか。良い点と大変な点を話してください。', zh: '你怎么看去外国工作？谈谈好处和辛苦之处。', tip: '用「〜と思います」「一方で〜」组织观点，这是 N1 口语的加分结构。' },
+      { id: 'sp-ja4', part: '场景会话', title: '店で相談する', prompt: '店員に「おすすめの商品を教えてください」と相談するつもりで、理由も含めて話してください。', zh: '假设向店员咨询推荐商品，并说明理由。', tip: '用「〜たいんですが」「〜ていただけますか」等委婉请求表达。' },
+    ],
+    german: [
+      { id: 'sp-de1', part: '移民场景 · 自我介绍', title: 'Sich vorstellen', prompt: 'Stellen Sie sich vor: Wie heißen Sie, woher kommen Sie, was machen Sie beruflich und warum lernen Sie Deutsch?', zh: '自我介绍：姓名、来自哪里、做什么工作、为什么学德语。', tip: '注意动词第二位：Ich komme aus China. / Ich lerne Deutsch, weil …（weil 后动词放句尾）。' },
+      { id: 'sp-de2', part: '移民场景 · 租房', title: 'Wohnung besichtigen', prompt: 'Sie besichtigen eine Wohnung. Fragen Sie nach der Miete, der Kaution und ob Haustiere erlaubt sind.', zh: '你去看房，询问房租、押金和能否养宠物。', tip: '关键词：die Miete /ˈmiːtə/ 房租、die Kaution /kaʊ̯ˈtsi̯oːn/ 押金、erlaubt 允许。' },
+      { id: 'sp-de3', part: '移民场景 · 看医生', title: 'Beim Arzt', prompt: 'Sie sind beim Arzt. Beschreiben Sie Ihre Beschwerden: Seit wann haben Sie Schmerzen und wo genau?', zh: '你在看医生，描述症状：从什么时候开始疼、具体哪里疼。', tip: 'seit + 时间段；Ich habe seit zwei Tagen Kopfschmerzen.（我头疼两天了）' },
+      { id: 'sp-de4', part: '移民场景 · 银行/办事', title: 'Konto eröffnen', prompt: 'Sie sind in einer Bank und möchten ein Konto eröffnen. Fragen Sie, welche Unterlagen Sie brauchen.', zh: '你在银行想开户，询问需要哪些文件。', tip: 'Ich möchte ein Konto eröffnen. Welche Unterlagen brauchen Sie? Unterlagen 是“文件材料”。' },
+      { id: 'sp-de5', part: '移民场景 · 工作', title: 'Über die Arbeit sprechen', prompt: 'Erzählen Sie von Ihrer Arbeit: Was machen Sie, seit wann arbeiten Sie dort und was gefällt Ihnen an der Arbeit?', zh: '谈谈你的工作：做什么、做了多久、喜欢工作的什么。', tip: 'seit wann + 现在时表示持续至今：Ich arbeite seit zwei Jahren dort.' },
+    ],
+  },
 };

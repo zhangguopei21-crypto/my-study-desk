@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob:">
 <title>我的学习台</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -23,6 +23,7 @@
       <button data-page="english">🇬🇧 英语 · 雅思</button>
       <button data-page="japanese">🇯🇵 日语 · N1</button>
       <button data-page="german">🇩🇪 德语 · 移民</button>
+      <button data-page="speaking">🎙️ 口语练习</button>
       <div class="nav-group">生活</div>
       <button data-page="diary">📔 日记</button>
       <div class="nav-group">系统</div>
@@ -38,6 +39,7 @@
     <section id="page-english" class="page hidden"></section>
     <section id="page-japanese" class="page hidden"></section>
     <section id="page-german" class="page hidden"></section>
+    <section id="page-speaking" class="page hidden"></section>
     <section id="page-diary" class="page hidden"></section>
     <section id="page-settings" class="page hidden"></section>
   </main>

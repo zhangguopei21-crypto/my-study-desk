@@ -59,4 +59,22 @@ for (const v of SEED.german.vocab) assert.ok(v.ipa && v.ipa.startsWith('/'), '�
 assert.ok(SEED.german.phonetics.length >= 15, '德语音标表');
 for (const v of SEED.japanese.vocab) assert.ok(v.reading, '日语词卡必须有读音: ' + v.word);
 
+// 口语练习：题库完整性 + 批改提示词 + 时长格式
+for (const lang of ['english', 'japanese', 'german']) {
+  assert.ok(SEED.speaking[lang].length >= 4, lang + ' speaking topics');
+  for (const t of SEED.speaking[lang]) {
+    assert.ok(t.part && t.title && t.prompt && t.zh && t.tip, lang + ' speaking topic fields: ' + t.id);
+  }
+}
+assert.ok(SEED.speaking.english.some((t) => t.part.includes('Part 1')), '雅思 Part 1');
+assert.ok(SEED.speaking.english.some((t) => t.part.includes('Part 2')), '雅思 Part 2');
+assert.ok(SEED.speaking.english.some((t) => t.part.includes('Part 3')), '雅思 Part 3');
+assert.strictEqual(Logic.formatDuration(0), '0:00');
+assert.strictEqual(Logic.formatDuration(65), '1:05');
+assert.strictEqual(Logic.formatDuration(300), '5:00');
+const gradePrompt = Logic.speakingGradePrompt('english', 'Part 1: Hometown', 'I am from a small city.', 42);
+assert.ok(gradePrompt.includes('雅思口语四项') && gradePrompt.includes('I am from a small city.'), '英语批改提示词');
+assert.ok(Logic.speakingGradePrompt('german', 'Beim Arzt', 'Ich habe Schmerzen.', 30).includes('IPA'), '德语批改须附音标');
+assert.ok(Logic.speakingGradePrompt('japanese', '自己紹介', '私は学生です。', 30).includes('中文'), '日语批改中文说明');
+
 console.log('ALL TESTS PASSED');

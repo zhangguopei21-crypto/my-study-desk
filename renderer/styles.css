@@ -96,3 +96,15 @@ th { color: var(--muted); font-weight: 600; font-size: 13px; }
 .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .tabs button { padding: 8px 16px; border-radius: 99px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-size: 14px; }
 .tabs button.active { background: var(--blue); color: #fff; border-color: var(--blue); font-weight: 600; }
+
+/* speaking */
+.speaking-topic { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px; }
+.speaking-timer { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--blue); }
+.rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--red); margin-right: 6px; animation: rec-pulse 1s infinite; }
+@keyframes rec-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.grade-head { display: flex; gap: 20px; align-items: center; }
+.corr-original { color: var(--red); text-decoration: line-through; }
+.history-item { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.history-item:last-child { border-bottom: none; }
+.history-item summary { cursor: pointer; line-height: 1.6; }
+audio.hidden { display: none; }
