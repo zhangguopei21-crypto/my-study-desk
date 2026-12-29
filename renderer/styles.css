@@ -108,3 +108,8 @@ th { color: var(--muted); font-weight: 600; font-size: 13px; }
 .history-item:last-child { border-bottom: none; }
 .history-item summary { cursor: pointer; line-height: 1.6; }
 audio.hidden { display: none; }
+
+/* 分模块 API 配置 */
+.module-api { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+.module-api summary { cursor: pointer; font-weight: 600; line-height: 1.6; }
+code { background: #f3f4f6; border-radius: 5px; padding: 1px 6px; font-size: 12.5px; word-break: break-all; }

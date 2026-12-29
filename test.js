@@ -77,4 +77,45 @@ assert.ok(gradePrompt.includes('雅思口语四项') && gradePrompt.includes('I 
 assert.ok(Logic.speakingGradePrompt('german', 'Beim Arzt', 'Ich habe Schmerzen.', 30).includes('IPA'), '德语批改须附音标');
 assert.ok(Logic.speakingGradePrompt('japanese', '自己紹介', '私は学生です。', 30).includes('中文'), '日语批改中文说明');
 
+
+// 分模块 API 配置：预设完整性 + 解析逻辑 + 旧配置迁移（全局默认不变）
+const providerIds = Logic.PROVIDERS.map((p) => p.id);
+for (const id of ['zhipu', 'gemini', 'groq', 'openrouter', 'siliconflow', 'custom']) {
+  assert.ok(providerIds.includes(id), '预设缺失: ' + id);
+}
+for (const p of Logic.PROVIDERS) {
+  assert.ok(p.name && p.note, p.id + ' 预设要有名字和说明');
+  if (p.id !== 'custom') assert.ok(p.baseUrl.startsWith('https://') && p.model && p.register, p.id + ' 预设要有地址/模型/注册链接');
+}
+assert.strictEqual(Logic.providerById('zhipu').direct, false, '智谱不支持直连，只能做全局默认');
+assert.strictEqual(Logic.providerById('gemini').direct, true, 'Gemini 可直连');
+assert.ok(Logic.providerById('gemini').note.includes('日记'), 'Gemini 预设要提示日记隐私');
+assert.deepStrictEqual(Logic.MODULES.map((m) => m.key), ['english', 'japanese', 'german', 'speaking', 'diary']);
+
+// 旧配置迁移：已填智谱 Key 的全局设置原样成为全局默认，模块默认跟随
+const legacyGlobal = { baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.7-flash', hasKey: true };
+for (const m of Logic.MODULES) {
+  const cfg = Logic.resolveModuleApi(m.key, {}, legacyGlobal);
+  assert.strictEqual(cfg.source, 'global', m.key + ' 默认跟随全局');
+  assert.strictEqual(cfg.provider, 'zhipu');
+  assert.strictEqual(cfg.hasKey, true, m.key + ' 旧 Key 不能丢');
+}
+// 模块单独配置覆盖全局，其他模块不受影响
+const ovs = Logic.normalizeOverrides({
+  english: { provider: 'gemini', baseUrl: '', model: '', encKey: { iv: 'a', ct: 'b' } },
+  diary: { provider: 'follow' },
+  bogus: { provider: 'gemini' },
+  german: { provider: 'groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'x', encKey: null, evil: 'drop-me' },
+});
+assert.deepStrictEqual(Object.keys(ovs).sort(), ['english', 'german'], 'follow/未知模块应被清洗');
+assert.ok(!('evil' in ovs.german), '未知字段应被清洗');
+const enCfg = Logic.resolveModuleApi('english', ovs, legacyGlobal);
+assert.strictEqual(enCfg.source, 'override');
+assert.strictEqual(enCfg.baseUrl, 'https://generativelanguage.googleapis.com/v1beta/openai/', '覆盖缺地址时用预设');
+assert.strictEqual(enCfg.model, 'gemini-2.5-flash');
+assert.strictEqual(enCfg.hasKey, true);
+assert.strictEqual(Logic.resolveModuleApi('diary', ovs, legacyGlobal).source, 'global', '日记跟随全局');
+assert.strictEqual(Logic.resolveModuleApi('german', ovs, legacyGlobal).hasKey, false, '没填 Key 要如实显示');
+assert.strictEqual(Logic.providerByBaseUrl('https://api.groq.com/openai/v1/').id, 'groq', '尾斜杠容忍');
+assert.strictEqual(Logic.providerByBaseUrl('https://example.com/v1'), null, '自定义地址识别为 null');
 console.log('ALL TESTS PASSED');

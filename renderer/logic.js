@@ -83,7 +83,121 @@ ${transcript}
 {"score":"分数段或等级","summary":"一句话总评（中文）","dimensions":[{"name":"维度名","comment":"具体点评（中文，引用原句举例）"}],"corrections":[{"original":"原句","better":"改好的句子","why":"为什么这样改（中文）"}],"expressions":[{"text":"地道表达","zh":"中文释义"}],"nextTip":"下次练习最该改的一件事（中文）"}`;
   }
 
-  const api = { INTERVALS, reviewCard, dueCards, wrongCards, parseAIJson, summarizeUsage, formatDuration, speakingGradePrompt };
+
+  // ---------- API 服务商预设与分模块配置 ----------
+  // direct: 能否从 App 界面层直连（浏览器跨域 CORS）。智谱接口不返回跨域头，
+  // 界面层直连会被拦，只能走全局默认（外壳通道）；其余预设 2026-12-29 实测支持跨域。
+  const PROVIDERS = [
+    {
+      id: 'zhipu', name: '智谱 GLM（免费）',
+      baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.7-flash',
+      register: 'https://open.bigmodel.cn',
+      note: '国内直连不用代理，Flash 系列免费；高峰期限流（429）会自动重试/切备用模型。',
+      direct: false,
+    },
+    {
+      id: 'gemini', name: 'Google Gemini（免费层）',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', model: 'gemini-2.5-flash',
+      register: 'https://aistudio.google.com/apikey',
+      note: '免费层模型质量高；需要代理。注意：免费层内容会被用于改进产品，日记模块慎用。模型名可改（如 gemini-flash-latest）。',
+      direct: true,
+    },
+    {
+      id: 'groq', name: 'Groq（免费额度）',
+      baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile',
+      register: 'https://console.groq.com/keys',
+      note: '免费额度、速度快；需要代理。英语强，日语/德语一般。',
+      direct: true,
+    },
+    {
+      id: 'openrouter', name: 'OpenRouter（免费模型）',
+      baseUrl: 'https://openrouter.ai/api/v1', model: 'openrouter/free',
+      register: 'https://openrouter.ai/keys',
+      note: '一个 Key 用多家免费模型（模型名带 :free 的免费，有每日次数限制）；需要代理。',
+      direct: true,
+    },
+    {
+      id: 'siliconflow', name: '硅基流动（部分免费）',
+      baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct',
+      register: 'https://cloud.siliconflow.cn/account/ak',
+      note: '国内直连；部分小模型 0 元（如预设的 Qwen2.5-7B），主力大模型多为付费，选模型时看价格。',
+      direct: true,
+    },
+    {
+      id: 'custom', name: '自定义（中转站/其他）',
+      baseUrl: '', model: '',
+      register: '',
+      note: '填任意兼容 OpenAI /chat/completions 格式的接口地址、模型名和 Key。模块单独配置时对方接口需支持浏览器跨域（CORS），不支持的请设为全局默认。',
+      direct: true,
+    },
+  ];
+
+  const MODULES = [
+    { key: 'english', name: '🇬🇧 英语' },
+    { key: 'japanese', name: '🇯🇵 日语' },
+    { key: 'german', name: '🇩🇪 德语' },
+    { key: 'speaking', name: '🎙️ 口语练习' },
+    { key: 'diary', name: '📔 日记' },
+  ];
+
+  function providerById(id) {
+    return PROVIDERS.find((p) => p.id === id) || null;
+  }
+  function providerByBaseUrl(baseUrl) {
+    const u = String(baseUrl || '').replace(/\/+$/, '');
+    return PROVIDERS.find((p) => p.baseUrl && p.baseUrl.replace(/\/+$/, '') === u) || null;
+  }
+  function moduleName(key) {
+    const m = MODULES.find((x) => x.key === key);
+    return m ? m.name : key;
+  }
+
+  // 清洗本地存的模块覆盖配置，丢掉不认识的模块/字段
+  function normalizeOverrides(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const m of MODULES) {
+      const ov = raw[m.key];
+      if (!ov || typeof ov !== 'object' || !ov.provider || ov.provider === 'follow') continue;
+      out[m.key] = {
+        provider: String(ov.provider),
+        baseUrl: String(ov.baseUrl || ''),
+        model: String(ov.model || ''),
+        encKey: ov.encKey && ov.encKey.iv && ov.encKey.ct ? { iv: String(ov.encKey.iv), ct: String(ov.encKey.ct) } : null,
+      };
+    }
+    return out;
+  }
+
+  // 解析某模块实际用哪份配置：有单独配置用单独的，没有跟随全局默认
+  function resolveModuleApi(moduleKey, overrides, globalCfg) {
+    const ov = (overrides || {})[moduleKey];
+    if (ov && ov.provider && ov.provider !== 'follow') {
+      const preset = providerById(ov.provider);
+      return {
+        source: 'override',
+        provider: ov.provider,
+        providerName: preset ? preset.name : ov.provider,
+        baseUrl: ov.baseUrl || (preset ? preset.baseUrl : ''),
+        model: ov.model || (preset ? preset.model : ''),
+        hasKey: !!ov.encKey,
+        direct: preset ? preset.direct : true,
+      };
+    }
+    const g = globalCfg || {};
+    const preset = providerByBaseUrl(g.baseUrl);
+    return {
+      source: 'global',
+      provider: preset ? preset.id : 'custom',
+      providerName: preset ? preset.name : '全局默认（自定义）',
+      baseUrl: g.baseUrl || '',
+      model: g.model || '',
+      hasKey: !!g.hasKey,
+      direct: true,
+    };
+  }
+
+  const api = { INTERVALS, reviewCard, dueCards, wrongCards, parseAIJson, summarizeUsage, formatDuration, speakingGradePrompt, PROVIDERS, MODULES, providerById, providerByBaseUrl, moduleName, normalizeOverrides, resolveModuleApi };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.Logic = api;
 })(typeof window !== 'undefined' ? window : globalThis);

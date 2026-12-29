@@ -1,12 +1,12 @@
 {
-  "version": "0.1.4",
-  "notes": "新增口语练习模块：雅思/日语/德语口语题、录音回放、转写、免费 API 自动批改与历史记录",
+  "version": "0.1.5",
+  "notes": "分模块 API 配置：英语/日语/德语/口语/日记可各自选服务商（Gemini/Groq/OpenRouter/硅基流动/自定义），未单独选的跟随全局默认；预设附注册链接与说明",
   "requiresReinstall": false,
   "files": [
     {
       "path": "renderer/app.js",
-      "sha256": "540806b7e5a27b577d814225ac08b58f3bc5c686bafe379a9785cc6dd52f56ea",
-      "size": 49547
+      "sha256": "21b9cc5834e985cc966e9a1482ea0422bff70fcba612599987281856a2c27ba8",
+      "size": 67155
     },
     {
       "path": "renderer/data.js",
@@ -15,18 +15,18 @@
     },
     {
       "path": "renderer/index.html",
-      "sha256": "758a05979c3ca4dffd1c3c031658e0f9efcf439aa0c8ad1f1625b4c2903aca05",
-      "size": 1955
+      "sha256": "940f06e0d1f839fd566180e3cba002a579cad69493590899e2cef8759f9b61b9",
+      "size": 1982
     },
     {
       "path": "renderer/logic.js",
-      "sha256": "eb8c315cdeeb92d932c5c83c86a076dc188cb5ea8e61d26e3c543a47bcab0738",
-      "size": 4356
+      "sha256": "b253d9b6ccee5a7e2778ba2de83c778c38791141a202b33c585bb11457fd2dbd",
+      "size": 9224
     },
     {
       "path": "renderer/styles.css",
-      "sha256": "3f15d73a0ea4d20a738a5932f2c11bed5c41087b18de15fa0c1a1314e174fc34",
-      "size": 7575
+      "sha256": "ba6b63d5ca1ade6f55aa9ba361b1a70e8939721223916415b5ae2a8c84cce000",
+      "size": 7898
     }
   ]
 }
