@@ -216,52 +216,101 @@ async function refreshApiStatus() {
   }
 }
 
-// ---------- 语音：男女双声 ----------
+// ---------- 语音：Mac 高级声音优先（离线） ----------
+// macOS 自带的是 Compact 紧凑版，机器人腔；下载 Enhanced/Premium 后名字里会带标记。
+// 这里按「高级版标记 + 推荐音色名单」打分选声，下载好高级包会自动切过去，不用改设置。
+const VOICE_PREFS = {
+  en: {
+    female: ['ava', 'zoe', 'serena', 'jamie', 'allison', 'susan', 'samantha', 'karen', 'moira', 'fiona', 'tessa'],
+    male: ['evan', 'tom', 'daniel', 'alex', 'aaron', 'arthur', 'oliver', 'rishi', 'fred'],
+  },
+  ja: {
+    female: ['kyoko', 'o-ren', 'oren'],
+    male: ['otoya', 'hattori'],
+  },
+  de: {
+    female: ['anna', 'petra', 'helena', 'katja'],
+    male: ['yannick', 'stefan', 'markus', 'viktor'],
+  },
+};
+function voiceQuality(v) {
+  const n = (v.name || '').toLowerCase();
+  if (n.includes('premium')) return { score: 100, label: 'Premium 高级版' };
+  if (n.includes('siri')) return { score: 90, label: 'Siri 高级版' };
+  if (n.includes('enhanced')) return { score: 80, label: 'Enhanced 增强版' };
+  if (n.includes('neural')) return { score: 70, label: 'Neural 神经版' };
+  if (n.includes('compact')) return { score: -50, label: 'Compact 紧凑版' };
+  return { score: 0, label: '系统默认版' };
+}
 function pickVoices(langPrefix) {
+  const prefs = VOICE_PREFS[langPrefix] || { female: [], male: [] };
   const voices = speechSynthesis.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith(langPrefix));
-  const femaleHints = ['female', 'woman', 'samantha', 'zira', 'kyoko', 'o-ren', 'anna', 'katja', 'helena', 'google uk english female', 'microsoft aria', 'microsoft jenny', 'nanami', 'aoi'];
-  const maleHints = ['male', 'man', 'daniel', 'david', 'otoya', 'hattori', 'stefan', 'yannick', 'google uk english male', 'microsoft guy', 'microsoft christopher', 'keita', 'daichi'];
-  const find = (hints) => voices.find((v) => hints.some((h) => v.name.toLowerCase().includes(h)));
-  let female = find(femaleHints);
-  let male = find(maleHints);
-  if (!female && voices.length) female = voices[0];
-  if (!male && voices.length > 1) male = voices.find((v) => v !== female) || voices[0];
-  if (!male) male = female;
+  const scoreFor = (v, gender) => {
+    const n = (v.name || '').toLowerCase();
+    const idx = prefs[gender].findIndex((h) => n.includes(h));
+    let score = voiceQuality(v).score + (v.localService ? 5 : 0);
+    if (idx >= 0) score += 60 - idx * 3;
+    if (gender === 'female' && /(female|woman)/.test(n)) score += 20;
+    if (gender === 'male' && /(male|man)/.test(n) && !n.includes('female')) score += 20;
+    // 明确是另一性别的推荐音色，降权避免串声
+    const other = gender === 'female' ? 'male' : 'female';
+    if (prefs[other].some((h) => n.includes(h)) && idx < 0) score -= 80;
+    return score;
+  };
+  const best = (gender, exclude) => voices
+    .filter((v) => v !== exclude)
+    .sort((a, b) => scoreFor(b, gender) - scoreFor(a, gender))[0] || null;
+  const female = best('female', null);
+  const male = best('male', female) || female;
   return { female, male, count: voices.length };
 }
+function ensureVoicesLoaded() {
+  return new Promise((resolve) => {
+    if (!('speechSynthesis' in window)) return resolve();
+    if (speechSynthesis.getVoices().length) return resolve();
+    const done = () => resolve();
+    speechSynthesis.addEventListener('voiceschanged', done, { once: true });
+    setTimeout(done, 1200);
+  });
+}
+const VOICE_DOWNLOAD_HINT = '想更自然：macOS「系统设置 → 辅助功能 → 朗读内容（新系统叫“阅读与朗读”）→ 系统声音旁的 ⓘ / 管理声音」，下载带 Enhanced 或 Premium 的声音：英语 Ava (Premium) + Evan (Enhanced)、日语 Kyoko (Enhanced) + Otoya (Enhanced)、德语 Anna (Enhanced) + Yannick (Enhanced)。下载完回 App 播放会自动优先用高级版。';
 
-function speakDialogue(lines, lang, statusEl) {
+async function speakDialogue(lines, lang, statusEl) {
   if (!('speechSynthesis' in window)) {
     statusEl.innerHTML = '<div class="error-box">⚠️ 这个环境不支持语音合成（speechSynthesis）。</div>';
     return;
   }
   speechSynthesis.cancel();
+  await ensureVoicesLoaded();
   const prefix = lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : 'de';
   const { female, male, count } = pickVoices(prefix);
   if (!count) {
-    statusEl.innerHTML = `<div class="error-box">⚠️ 系统里没找到 ${lang} 语音包。请到 macOS「系统设置 → 辅助功能 → 朗读内容 → 系统声音」下载对应语言的声音后再试。</div>`;
+    statusEl.innerHTML = `<div class="error-box">⚠️ 系统里没找到 ${lang} 语音包。${esc(VOICE_DOWNLOAD_HINT)}</div>`;
     return;
   }
   const sameVoice = female && male && female.name === male.name;
-  statusEl.innerHTML = `<div class="info-box">🔊 女声：${esc(female ? female.name : '默认')} ｜ 男声：${esc(male ? male.name : '默认')}${sameVoice ? '<br>⚠️ 系统里该语言只有一个声音，男女声暂时同声。请到 macOS 系统设置下载更多声音（见 README）。' : ''}</div>`;
+  const hasPremium = [female, male].some((v) => v && voiceQuality(v).score >= 80);
+  statusEl.innerHTML = `<div class="info-box">🔊 女声：${esc(female ? female.name : '默认')}（${esc(female ? voiceQuality(female).label : '')}）｜ 男声：${esc(male ? male.name : '默认')}（${esc(male ? voiceQuality(male).label : '')}）${sameVoice ? '<br>⚠️ 该语言目前只有一个声音，男女暂时同声。' : ''}${hasPremium ? '' : '<br>现在用的是系统紧凑版，所以听着僵硬。' + esc(VOICE_DOWNLOAD_HINT)}</div>`;
   lines.forEach((line) => {
     const u = new SpeechSynthesisUtterance(line.text);
-    u.lang = lang === 'en' ? 'en-GB' : lang === 'ja' ? 'ja-JP' : 'de-DE';
+    u.lang = lang === 'en' ? 'en-US' : lang === 'ja' ? 'ja-JP' : 'de-DE';
     u.voice = line.who === 'female' ? female : male;
-    u.rate = lang === 'ja' ? 0.92 : 0.95;
-    // 即使同声，也用音调区分男女，避免完全听不出谁在说话
-    u.pitch = line.who === 'female' ? 1.15 : 0.85;
+    u.rate = lang === 'en' ? 0.98 : 0.95;
+    // 有真人男女双声时不改音调，改音调正是僵硬感来源之一；同声时才轻微区分
+    u.pitch = sameVoice ? (line.who === 'female' ? 1.1 : 0.9) : 1;
     speechSynthesis.speak(u);
   });
 }
-function speakWord(text, lang) {
+async function speakWord(text, lang) {
   if (!('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
+  await ensureVoicesLoaded();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang === 'en' ? 'en-GB' : lang === 'ja' ? 'ja-JP' : 'de-DE';
+  u.lang = lang === 'en' ? 'en-US' : lang === 'ja' ? 'ja-JP' : 'de-DE';
   const { female } = pickVoices(lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : 'de');
   if (female) u.voice = female;
-  u.rate = 0.9;
+  u.rate = 0.92;
+  u.pitch = 1;
   speechSynthesis.speak(u);
 }
 if ('speechSynthesis' in window) speechSynthesis.getVoices();
@@ -1068,6 +1117,19 @@ const renderers = {
         <p class="small" style="margin-bottom:6px">点开某个模块，给它单独选服务商。比如英语/日语走 Gemini 免费层、日记跟随全局智谱。单独配置走直连，需要对方接口支持跨域：Gemini、Groq、OpenRouter、硅基流动都可以；智谱不支持直连，只能做全局默认。</p>
         ${moduleCards}
       </div>
+
+      <div class="card">
+        <h2 style="margin-top:0">🔊 语音（Mac 高级声音，离线）</h2>
+        <p class="small">App 会自动优先用你下载好的 Enhanced / Premium 高级声音；没下载时用系统紧凑版，就会听着僵硬。下载方法：macOS「系统设置 → 辅助功能 → 朗读内容（新系统叫“阅读与朗读”）→ 系统声音旁的 ⓘ / 管理声音」，下载下面这些（每个几百 MB，下一次长期用）：</p>
+        <p class="small" style="margin-top:6px">英语：<strong>Ava (Premium)</strong> 女声 + <strong>Evan (Enhanced)</strong> 男声<br>日语：<strong>Kyoko (Enhanced)</strong> 女声 + <strong>Otoya (Enhanced)</strong> 男声<br>德语：<strong>Anna (Enhanced)</strong> 女声 + <strong>Yannick (Enhanced)</strong> 男声</p>
+        <div id="voice-status" style="margin-top:10px"></div>
+        <div class="btn-row">
+          <button class="btn" data-voice-test="en">试听英语</button>
+          <button class="btn" data-voice-test="ja">试听日语</button>
+          <button class="btn" data-voice-test="de">试听德语</button>
+          <button class="btn" id="voice-refresh">下载完点这里刷新检测</button>
+        </div>
+      </div>
       <div class="card">
         <h2 style="margin-top:0">🔄 软件更新</h2>
         <p class="small">当前版本：<strong>${esc(upd ? upd.currentVersion : '未知')}</strong>${upd && upd.installedUpdateVersion ? `（外壳 ${esc(upd.shellVersion)} + 热更新 ${esc(upd.installedUpdateVersion)}）` : ''}</p>
@@ -1268,6 +1330,35 @@ const renderers = {
         renderers.settings();
       };
     });
+
+
+    // ---- 语音检测与试听 ----
+    async function renderVoiceStatus() {
+      const box = $('#voice-status', el);
+      if (!box) return;
+      await ensureVoicesLoaded();
+      const rows = [['en', '英语'], ['ja', '日语'], ['de', '德语']].map(([code, label]) => {
+        const { female, male, count } = pickVoices(code);
+        if (!count) return `${label}：⚠️ 没检测到语音包`;
+        const fmt = (v) => v ? `${esc(v.name)}（${esc(voiceQuality(v).label)}）` : '无';
+        const premium = [female, male].some((v) => v && voiceQuality(v).score >= 80);
+        return `${label}：女声 ${fmt(female)} ｜ 男声 ${fmt(male)} ${premium ? '✅ 已用高级声音' : '— 还是紧凑版，按上面下载高级包'}`;
+      });
+      box.innerHTML = `<div class="info-box">${rows.join('<br>')}</div>`;
+    }
+    renderVoiceStatus();
+    el.querySelectorAll('[data-voice-test]').forEach((b) => {
+      b.onclick = () => {
+        const samples = {
+          en: [{ who: 'female', text: 'Hi, how was your weekend?' }, { who: 'male', text: 'Pretty good. I went hiking with some friends.' }],
+          ja: [{ who: 'female', text: '週末はどうでしたか。' }, { who: 'male', text: '友達と山に登って、とても楽しかったです。' }],
+          de: [{ who: 'female', text: 'Wie war dein Wochenende?' }, { who: 'male', text: 'Ganz gut. Ich war mit Freunden wandern.' }],
+        };
+        speakDialogue(samples[b.dataset.voiceTest], b.dataset.voiceTest, $('#voice-status', el));
+      };
+    });
+    const vRefresh = $('#voice-refresh', el);
+    if (vRefresh) vRefresh.onclick = () => { renderVoiceStatus(); toast('已重新检测本机声音'); };
 
     // ---- 软件更新 ----
     const uCheck = $('#u-check', el);

@@ -1,12 +1,12 @@
 {
-  "version": "0.1.5",
-  "notes": "分模块 API 配置：英语/日语/德语/口语/日记可各自选服务商（Gemini/Groq/OpenRouter/硅基流动/自定义），未单独选的跟随全局默认；预设附注册链接与说明",
+  "version": "0.1.6",
+  "notes": "语音改用 Mac 高级声音优先：自动选 Enhanced/Premium 音色、去掉音调加工，设置页新增语音检测与试听和下载指引",
   "requiresReinstall": false,
   "files": [
     {
       "path": "renderer/app.js",
-      "sha256": "21b9cc5834e985cc966e9a1482ea0422bff70fcba612599987281856a2c27ba8",
-      "size": 67155
+      "sha256": "ca71e242139859fafa5703928be114a71e71ca4bd8cecd74548b9aa2d09e12fd",
+      "size": 72555
     },
     {
       "path": "renderer/data.js",
